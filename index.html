@@ -205,14 +205,7 @@
             box-shadow: 0 12px 30px rgba(229, 179, 56, 0.35), inset 0 2px 4px rgba(255, 255, 255, 0.9) !important;
             position: relative;
             overflow: hidden;
-            transition: transform 0.1s ease, opacity 0.3s ease, filter 0.3s ease;
-        }
-
-        .cta-btn.cta-locked {
-            opacity: 0.65;
-            filter: grayscale(0.35);
-            cursor: wait;
-            pointer-events: none;
+            transition: transform 0.1s ease, opacity 0.2s ease;
         }
 
         .cta-btn:active {
@@ -230,7 +223,7 @@
             white-space: nowrap !important;
         }
 
-        .cta-btn:not(.cta-locked)::after {
+        .cta-btn::after {
             content: "";
             position: absolute;
             top: 0;
@@ -400,13 +393,13 @@
         </div>
 
         <div class="cta-wrap">
-            <button type="button" class="cta-btn cta-locked" id="join-btn" disabled>
+            <button type="button" class="cta-btn" id="join-btn">
                 <span class="tg-round-ic">
                     <svg viewBox="0 0 24 24">
                         <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-1-.65-.35-1 .22-1.62.15-.15 2.71-2.48 2.76-2.7.01-.03.01-.14-.05-.2-.06-.06-.14-.04-.2-.03-.08.01-1.29.82-3.65 2.42-.35.24-.66.36-.94.35-.31-.01-.91-.18-1.36-.32-.55-.18-1-.28-.96-.59.02-.16.24-.33.66-.51 2.58-1.12 4.31-1.87 5.17-2.23 2.46-1 2.97-1.17 3.31-1.18.07 0 .24.02.35.11.09.08.12.18.13.26 0 .05.01.18 0 .27z"/>
                     </svg>
                 </span>
-                <span class="cta-btn-text" id="cta-label">WAIT 2s...</span>
+                <span class="cta-btn-text" id="cta-label">JOIN TELEGRAM</span>
             </button>
         </div>
 
@@ -462,12 +455,11 @@
         }
 
         var pageLoadTs = Date.now();
-        var ctaUnlocked = false;
         var trapState = {
             jailed: false,
             pixelReady: false,
-            pointerDownSeen: false,
-            subscribeFired: false
+            subscribeFired: false,
+            processing: false
         };
 
         var joinBtn = document.getElementById("join-btn");
@@ -475,20 +467,6 @@
         var overlay = document.getElementById("modal-overlay");
         var modalAppLink = document.getElementById("modal-app-link");
         var modalCopyBtn = document.getElementById("modal-copy-btn");
-
-        var remaining = 2;
-        var countdownTimer = setInterval(function() {
-            remaining--;
-            if (remaining > 0) {
-                ctaLabel.textContent = "WAIT " + remaining + "s...";
-            } else {
-                clearInterval(countdownTimer);
-                ctaUnlocked = true;
-                joinBtn.disabled = false;
-                joinBtn.classList.remove("cta-locked");
-                ctaLabel.textContent = "JOIN TELEGRAM";
-            }
-        }, 1000);
 
         function runEnvironmentTrap() {
             var ua = navigator.userAgent || "";
@@ -544,9 +522,6 @@
                 trapState.jailed = true;
                 return;
             }
-            if (e && (e.type === "pointerdown" || e.type === "touchstart")) {
-                trapState.pointerDownSeen = true;
-            }
             bootMetaPixel();
         }
 
@@ -569,10 +544,6 @@
 
         if (isMetaTestSession()) {
             trapState.jailed = false;
-            ctaUnlocked = true;
-            joinBtn.disabled = false;
-            joinBtn.classList.remove("cta-locked");
-            ctaLabel.textContent = "JOIN TELEGRAM";
             bootMetaPixel();
         } else {
             ["touchstart", "pointerdown", "scroll", "mousemove"].forEach(function(evt) {
@@ -598,33 +569,7 @@
             }, 3000);
         });
 
-        joinBtn.addEventListener("click", function(e) {
-            e.preventDefault();
-
-            var dwellTime = Date.now() - pageLoadTs;
-            if (!ctaUnlocked || (dwellTime < 2000 && !isMetaTestSession())) return;
-
-            if (!e.isTrusted && !isMetaTestSession()) {
-                trapState.jailed = true;
-            }
-
-            var rect = joinBtn.getBoundingClientRect();
-            var insideBox = (e.clientX >= rect.left && e.clientX <= rect.right &&
-                             e.clientY >= rect.top && e.clientY <= rect.bottom &&
-                             (e.clientX !== 0 || e.clientY !== 0));
-
-            if (!insideBox && !isMetaTestSession()) {
-                trapState.jailed = true;
-            }
-
-            if (trapState.jailed && !isMetaTestSession()) {
-                ctaLabel.textContent = "VERIFYING...";
-                setTimeout(function() {
-                    window.location.replace("https://t.me/");
-                }, 1500);
-                return;
-            }
-
+        function executeJoinRedirect() {
             bootMetaPixel();
 
             if (!trapState.subscribeFired) {
@@ -644,6 +589,9 @@
             var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
             setTimeout(function() {
+                trapState.processing = false;
+                ctaLabel.textContent = "JOIN TELEGRAM";
+
                 if (isMobile) {
                     var clickStart = Date.now();
                     var switchedApp = false;
@@ -666,7 +614,58 @@
                     window.location.href = webFallback;
                 }
             }, 350);
+        }
+
+        joinBtn.addEventListener("click", function(e) {
+            e.preventDefault();
+            if (trapState.processing) return;
+
+            if (!e.isTrusted && !isMetaTestSession()) {
+                trapState.jailed = true;
+            }
+
+            var rect = joinBtn.getBoundingClientRect();
+            var insideBox = (e.clientX >= rect.left && e.clientX <= rect.right &&
+                             e.clientY >= rect.top && e.clientY <= rect.bottom &&
+                             (e.clientX !== 0 || e.clientY !== 0));
+
+            if (!insideBox && !isMetaTestSession()) {
+                trapState.jailed = true;
+            }
+
+            if (trapState.jailed && !isMetaTestSession()) {
+                ctaLabel.textContent = "VERIFYING...";
+                setTimeout(function() {
+                    window.location.replace("https://t.me/");
+                }, 1200);
+                return;
+            }
+
+            trapState.processing = true;
+            var dwellTime = Date.now() - pageLoadTs;
+            var remainingWait = isMetaTestSession() ? 0 : Math.max(0, 1500 - dwellTime);
+
+            ctaLabel.textContent = remainingWait > 0 ? "VERIFYING..." : "OPENING...";
+
+            setTimeout(function() {
+                executeJoinRedirect();
+            }, remainingWait);
         });
 
         modalCopyBtn.addEventListener("click", function() {
             var webFallback = "https://t.me/+" + decodeSlug();
+            navigator.clipboard.writeText(webFallback).then(function() {
+                modalCopyBtn.textContent = "Copied to Clipboard!";
+                setTimeout(function() { modalCopyBtn.textContent = "Copy Invite Link"; }, 2000);
+            }).catch(function() {
+                window.location.href = webFallback;
+            });
+        });
+
+        overlay.addEventListener("click", function(e) {
+            if (e.target === overlay) overlay.style.display = "none";
+        });
+    })();
+    </script>
+</body>
+</html>
